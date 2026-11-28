@@ -204,7 +204,15 @@ function ragSearch(query, topK = 2) {
    ============================================================ */
 
 // ① 진단 에이전트 — 성취수준(A~E) · 오개념 유형 · 정서상태를 JSON으로만 반환
-const DIAGNOSIS_SYSTEM = `당신은 중학교 2학년 과학 '식물과 에너지' 단원의 학생 진단 AI입니다.
+// 오개념 목록은 엑셀 지식베이스(rag_data.json의 misconceptions)에서 자동으로 가져온다
+function buildDiagnosisSystem() {
+  const list = (ragData && ragData.misconceptions) || [];
+  const misconceptionLines = list.map(m =>
+    `- "${m.pe}": ${m.misconception}\n    (학생 표현 예: ${m.expressions})`
+  ).join('\n');
+  const ids = list.map(m => `"${m.pe}"`).join('|');
+
+  return `당신은 중학교 2학년 과학 '식물과 에너지' 단원의 학생 진단 AI입니다.
 학생의 답변을 읽고 아래 세 가지를 판단해 반드시 JSON 형식으로만 답하세요. 다른 설명은 절대 덧붙이지 마세요.
 
 [성취수준 판단 기준 (A가 최고 수준)]
@@ -215,10 +223,9 @@ const DIAGNOSIS_SYSTEM = `당신은 중학교 2학년 과학 '식물과 에너�
 - A: 실험을 설계하고 결과를 종합·일반화할 수 있는 수준
 
 [오개념 유형 판단 기준 — 해당 없으면 null]
-- "day_night": 광합성은 낮에만, 호흡은 밤에만 일어난다고 답함
-- "energy_direction": 광합성이 에너지를 소모하고 호흡이 에너지를 만든다고 답함 (방향이 반대로 되어 있음)
-- "gas_reversed": 광합성이 CO2를 방출하고 호흡이 O2를 방출한다고 답함 (기체 출입이 반대로 되어 있음)
-- 그 외 오개념이 없으면 null
+${misconceptionLines}
+- 학생 표현 예와 단어가 같아도, 문장의 뜻이 과학적으로 맞으면 오개념이 아닙니다. (예: "식물은 밤에도 호흡해요"는 맞는 말)
+- 위 목록에 해당하는 오개념이 없으면 null
 
 [정서 상태 판단 기준]
 - "안정": 특별한 부정적 신호 없음
@@ -228,7 +235,8 @@ const DIAGNOSIS_SYSTEM = `당신은 중학교 2학년 과학 '식물과 에너�
 - "몰입": 적극적으로 질문하거나 스스로 다음 단계를 제안함
 
 반드시 아래 JSON 형식으로만 답하세요:
-{"level": "A"|"B"|"C"|"D"|"E", "misconception": "day_night"|"energy_direction"|"gas_reversed"|null, "affect": "안정"|"좌절"|"자신감저하"|"흥미저하"|"몰입"}`;
+{"level": "A"|"B"|"C"|"D"|"E", "misconception": ${ids || '"PE01"'}|null, "affect": "안정"|"좌절"|"자신감저하"|"흥미저하"|"몰입"}`;
+}
 
 // ③ 질문 생성 에이전트 — 진단 결과 + RAG 근거를 반영해 실제 응답 생성
 function buildGenerateSystem(diagnosis, evidenceText, name) {
@@ -239,11 +247,11 @@ function buildGenerateSystem(diagnosis, evidenceText, name) {
     B: "여러 결과를 종합하면 어떤 관계로 결론지을 수 있을지 물어보세요.",
     A: "새로운 조건에서는 결과가 어떻게 달라질지 예측해보라고 하세요.",
   };
-  const misconceptionGuide = {
-    day_night: "광합성이 밤에도 빛 없이는 못 하지만 호흡은 항상 일어난다는 점을 학생이 스스로 깨닫도록, 정답을 바로 말하지 말고 반례를 드는 질문을 하세요. 예: '그럼 낮 동안 식물이 계속 숨을 쉬지 않는 걸까요?'",
-    energy_direction: "광합성은 에너지를 저장하는 과정이고 호흡은 에너지를 꺼내 쓰는 과정이라는 것을, 정답을 알려주지 말고 유도 질문으로 이끄세요.",
-    gas_reversed: "광합성과 호흡의 기체 출입 방향이 반대라는 점을, 정답을 바로 알려주지 말고 유도 질문으로 이끄세요.",
-  };
+  // 오개념별 지도 방법은 이제 엑셀 지식베이스(근거 카드)의 피드백 전략·힌트·확장 질문을 쓴다
+  const m = (ragData && ragData.misconceptions || []).find(x => x.pe === diagnosis.misconception);
+  const misconceptionNote = m
+    ? `${m.pe} — "${m.misconception}". 근거 카드의 피드백 전략, 힌트, 확장 질문을 활용해 학생이 스스로 깨닫게 하세요.`
+    : '감지된 오개념 없음';
   const affectGuide = {
     "좌절": "난이도를 한 단계 낮추고, 학생이 스스로 알아챈 부분이 있다면 반드시 먼저 인정하고 칭찬하세요.",
     "자신감저하": "작은 성취라도 구체적으로 짚어 칭찬하고, 실패해도 괜찮다는 뉘앙스를 담으세요.",
@@ -256,7 +264,7 @@ function buildGenerateSystem(diagnosis, evidenceText, name) {
 
 [현재 학생 진단 결과]
 - 성취수준: ${diagnosis.level} → ${levelGuide[diagnosis.level] || levelGuide.C}
-- 오개념: ${diagnosis.misconception ? (misconceptionGuide[diagnosis.misconception] || '') : '감지된 오개념 없음'}
+- 오개념: ${misconceptionNote}
 - 정서 상태: ${diagnosis.affect} → ${affectGuide[diagnosis.affect] || affectGuide["안정"]}
 
 [근거 자료 — 아래 내용에서 벗어난 사실을 지어내지 마세요]
@@ -309,6 +317,9 @@ function parseDiagnosis(raw) {
     const match = raw.match(/\{[\s\S]*\}/);
     const obj = JSON.parse(match[0]);
     if (!['A','B','C','D','E'].includes(obj.level)) obj.level = 'C';
+    // 지식베이스에 없는 오개념 ID가 오면 null로 처리
+    const validIds = ((ragData && ragData.misconceptions) || []).map(m => m.pe);
+    if (!validIds.includes(obj.misconception)) obj.misconception = null;
     return obj;
   } catch (e) {
     return { level: 'C', misconception: null, affect: '안정' };
@@ -326,16 +337,29 @@ async function runPipeline(studentText) {
     : '';
 
   setStatus('🔍 ① 학생 수준·오개념 진단 중...');
-  const diagRaw = await callAI(DIAGNOSIS_SYSTEM, [{ role: 'user', content: studentText + historyNote }]);
+  const diagRaw = await callAI(buildDiagnosisSystem(), [{ role: 'user', content: studentText + historyNote }]);
   const diagnosis = parseDiagnosis(diagRaw);
   studentProfile.levelHistory.push(diagnosis.level);
   studentProfile.misconceptionHistory.push(diagnosis.misconception);
   studentProfile.affectHistory.push(diagnosis.affect);
 
   setStatus('📚 ② RAG 근거 자료 검색 중...');
-  const searchQuery = studentText + (diagnosis.misconception ? ' ' + diagnosis.misconception : '');
-  const hits = ragSearch(searchQuery, 2);
-  const evidenceText = hits.map(h => `- (${h.chunk.standards.join(',')}) ${h.chunk.text.slice(0, 300)}`).join('\n');
+  // 진단된 오개념의 문장을 검색어에 더해 검색 정확도를 높인다
+  const diagnosed = ((ragData && ragData.misconceptions) || []).find(m => m.pe === diagnosis.misconception);
+  const searchQuery = studentText + (diagnosed ? ' ' + diagnosed.misconception : '');
+  const hits = ragSearch(searchQuery, 50);
+  const rankedPEs = [...new Set(hits.map(h => h.chunk.pe))];
+
+  // 어떤 오개념 카드를 쓸지: 진단 결과가 있으면 그것, 없으면 검색 1위
+  const targetPE = diagnosis.misconception || rankedPEs[0] || null;
+  // 같은 오개념 안에서 학생의 성취수준(A~E)에 맞는 줄을 고른다
+  const card = targetPE
+    ? (ragData.chunks.find(c => c.pe === targetPE && c.level === diagnosis.level)
+       || ragData.chunks.find(c => c.pe === targetPE))
+    : null;
+  const evidenceText = card
+    ? (diagnosis.misconception ? '' : '(참고: 학생이 이 오개념을 가진 것으로 진단되지는 않았습니다. 관련 개념 자료로만 활용하세요.)\n') + card.text
+    : '';
 
   setStatus('✍️ ③ 스캐폴딩 답변 생성 중...');
   const draft = await callAI(buildGenerateSystem(diagnosis, evidenceText, studentName), messages.concat([{ role: 'user', content: studentText }]));
@@ -346,7 +370,8 @@ async function runPipeline(studentText) {
   debugLog.push({
     student: studentText,
     diagnosis,
-    ragHits: hits.map(h => ({ id: h.chunk.id, score: h.score.toFixed(3), standards: h.chunk.standards })),
+    searchRank: rankedPEs.slice(0, 3),   // 검색 1~3위 오개념
+    usedCard: card ? card.id : null,     // 실제로 튜터에게 준 카드 (예: PE05-C)
     draft,
     verified,
   });
