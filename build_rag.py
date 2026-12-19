@@ -87,7 +87,7 @@ def card_text(row):
     """튜터(AI)에게 근거 자료로 넘기는 카드 — 중요한 것을 앞에 둔다."""
     lines = [
         f"[{row['KB_ID']} | {row.get('Achievement Standard', '')} | 성취수준 {row.get('Achievement Level', '')}]",
-        f"오개념: {row.get('Misconception', '')}",
+        f"{row.get('Item Type') or '오개념'}: {row.get('Misconception', '')}",
         f"과학적 개념: {row.get('Knowledge Text', '')}",
         f"학생 표현 예: {row.get('Student Expressions', '')}",
         f"이 수준의 피드백 전략: {row.get('Feedback Strategy', '')}",
@@ -125,7 +125,8 @@ def build(rows):
         misconceptions.append({
             "pe": pe,
             "standard": row.get("Achievement Standard", ""),
-            "misconception": row.get("Misconception", ""),
+            "type": row.get("Item Type") or "오개념",
+            "misconception": (("[탐구 오류] " if row.get("Item Type") == "탐구 오류" else "") + row.get("Misconception", "")),
             "expressions": row.get("Student Expressions", ""),
         })
 
@@ -140,6 +141,7 @@ def build(rows):
             "section": row.get("Concept", ""),
             "standards": [row.get("Achievement Standard", "")],
             "text": card_text(row),
+            "image": row.get("Image") or None,
             "vec": pe_vecs[pe],
         })
 

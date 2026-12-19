@@ -359,8 +359,12 @@ async function runPipeline(studentText) {
     ? (ragData.chunks.find(c => c.pe === targetPE && c.level === diagnosis.level)
        || ragData.chunks.find(c => c.pe === targetPE))
     : null;
+  // 카드에 그림이 연결되어 있고 그림 파일이 실제로 있으면, 이번 세션에서 한 번만 보여준다
+  const imageUrl = (card && card.image && !shownImages.has(card.image) && await imageExists(card.image)) ? card.image : null;
+  if (imageUrl) shownImages.add(imageUrl);
   const evidenceText = card
     ? (diagnosis.misconception ? '' : '(참고: 학생이 이 오개념을 가진 것으로 진단되지는 않았습니다. 관련 개념 자료로만 활용하세요.)\n') + card.text
+      + (imageUrl ? '\n(학생 화면에 이 내용의 모형 그림이 답변 바로 아래에 함께 표시됩니다. 그림을 보며 생각하도록 안내하세요.)' : '')
     : '';
 
   setStatus('✍️ ③ 스캐폴딩 답변 생성 중...');
@@ -374,13 +378,24 @@ async function runPipeline(studentText) {
     diagnosis,
     searchRank: rankedPEs.slice(0, 3),   // 검색 1~3위 오개념
     usedCard: card ? card.id : null,     // 실제로 튜터에게 준 카드 (예: PE05-C)
+    image: imageUrl,                     // 함께 보여준 그림 (없으면 null)
     draft,
     verified,
   });
   renderDebug();
 
   clearStatus();
-  return verified;
+  return { text: verified, image: imageUrl };
+}
+
+// 그림 파일이 실제로 있는지 확인 (없으면 그림 없이 진행)
+const shownImages = new Set();
+const imageChecks = {};
+function imageExists(src) {
+  if (!(src in imageChecks)) {
+    imageChecks[src] = fetch(src, { method: 'HEAD' }).then(r => r.ok).catch(() => false);
+  }
+  return imageChecks[src];
 }
 
 /* ============================================================
@@ -423,8 +438,9 @@ async function sendMessage() {
 
   try {
     const reply = await runPipeline(text);
-    messages.push({ role: 'assistant', content: reply });
-    addBubble(reply, 'ai');
+    messages.push({ role: 'assistant', content: reply.text });
+    addBubble(reply.text, 'ai');
+    if (reply.image) addImageBubble(reply.image);
   } catch (e) {
     clearStatus();
     addBubble('연결 오류가 발생했어요. API 키/네트워크를 확인해주세요.', 'ai');
@@ -439,6 +455,18 @@ function toggleDebug() {
 function renderDebug() {
   const panel = document.getElementById('debug-panel');
   panel.textContent = JSON.stringify(debugLog, null, 2);
+}
+
+function addImageBubble(src) {
+  const chat = document.getElementById('chat');
+  const wrap = document.createElement('div');
+  wrap.className = 'bubble-wrap ai';
+  wrap.innerHTML = `<div class="avatar">🌱</div><div class="bubble ai"><img alt="광합성 산물의 이동과 저장 모형" style="display:block;max-width:100%;border-radius:10px;"></div>`;
+  const img = wrap.querySelector('img');
+  img.src = src;
+  img.onload = () => { chat.scrollTop = chat.scrollHeight; };
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
 }
 
 function addBubble(text, type) {
