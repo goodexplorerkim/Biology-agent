@@ -128,6 +128,7 @@ def build(rows):
             "type": row.get("Item Type") or "오개념",
             "misconception": (("[탐구 오류] " if row.get("Item Type") == "탐구 오류" else "") + row.get("Misconception", "")),
             "expressions": row.get("Student Expressions", ""),
+            "correct": row.get("Correct Examples", ""),
         })
 
     chunks = []

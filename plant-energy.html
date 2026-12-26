@@ -208,7 +208,7 @@ function ragSearch(query, topK = 2) {
 function buildDiagnosisSystem() {
   const list = (ragData && ragData.misconceptions) || [];
   const misconceptionLines = list.map(m =>
-    `- "${m.pe}": ${m.misconception}\n    (학생 표현 예: ${m.expressions})`
+    `- "${m.pe}": ${m.misconception}\n    (학생 표현 예: ${m.expressions})` + (m.correct ? `\n    (헷갈리기 쉬운 맞는 말 — 오개념 아님: ${m.correct})` : '')
   ).join('\n');
   const ids = list.map(m => `"${m.pe}"`).join('|');
 
@@ -225,6 +225,7 @@ function buildDiagnosisSystem() {
 [오개념 유형 판단 기준 — 해당 없으면 null]
 ${misconceptionLines}
 - 학생 표현 예와 단어가 같아도, 문장의 뜻이 과학적으로 맞으면 오개념이 아닙니다. (예: "식물은 밤에도 호흡해요"는 맞는 말)
+- 학생의 말에 범위를 한정하는 표현(만, 뿐, 계속, 항상, 다, 끝없이, 절대, 아무리 등)이 없고, 과학적으로 맞는 상황이 있는 짧은 말이면 오개념으로 판단하지 말고 null로 답하세요. 확실하지 않으면 null로 답하세요.
 - 위 목록에 해당하는 오개념이 없으면 null
 
 [정서 상태 판단 기준]
@@ -234,8 +235,10 @@ ${misconceptionLines}
 - "흥미저하": "재미없어요", 성의 없는 짧은 답변 반복
 - "몰입": 적극적으로 질문하거나 스스로 다음 단계를 제안함
 
+판단 순서: 먼저 학생의 말이 과학적으로 맞는 상황이 하나라도 있는지 확인해 "plausible"에 적으세요. plausible이 true이면 misconception은 반드시 null입니다. 범위를 한정하는 표현(만, 뿐, 계속, 항상, 다, 끝없이 등)이나 분명히 틀린 내용이 있을 때만 plausible을 false로 하세요.
+
 반드시 아래 JSON 형식으로만 답하세요:
-{"level": "A"|"B"|"C"|"D"|"E", "misconception": ${ids || '"PE01"'}|null, "affect": "안정"|"좌절"|"자신감저하"|"흥미저하"|"몰입"}`;
+{"plausible": true|false, "level": "A"|"B"|"C"|"D"|"E", "misconception": ${ids || '"PE01"'}|null, "affect": "안정"|"좌절"|"자신감저하"|"흥미저하"|"몰입"}`;
 }
 
 // ③ 질문 생성 에이전트 — 진단 결과 + RAG 근거를 반영해 실제 응답 생성
@@ -319,6 +322,8 @@ function parseDiagnosis(raw) {
     const match = raw.match(/\{[\s\S]*\}/);
     const obj = JSON.parse(match[0]);
     if (!['A','B','C','D','E'].includes(obj.level)) obj.level = 'C';
+    // 과학적으로 맞을 수 있는 말이면 오개념으로 보지 않음 (설계 원리 1)
+    if (obj.plausible === true) obj.misconception = null;
     // 지식베이스에 없는 오개념 ID가 오면 null로 처리
     const validIds = ((ragData && ragData.misconceptions) || []).map(m => m.pe);
     if (!validIds.includes(obj.misconception)) obj.misconception = null;
